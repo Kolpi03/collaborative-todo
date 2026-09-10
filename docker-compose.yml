@@ -1,0 +1,129 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: collabtodo-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-collabtodo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-collabtodo_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-collabtodo}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      # Exposed so you can inspect the database with psql or a GUI client.
+      - '${POSTGRES_PORT:-5432}:5432'
+    healthcheck:
+      # Other services wait for this, so the API never starts against a
+      # database that is still initialising.
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-collabtodo} -d ${POSTGRES_DB:-collabtodo}']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  redis:
+    image: redis:7-alpine
+    container_name: collabtodo-redis
+    restart: unless-stopped
+    # Append-only persistence keeps scheduled reminder jobs across a restart.
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    ports:
+      - '${REDIS_PORT:-6379}:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: collabtodo-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-collabtodo}:${POSTGRES_PASSWORD:-collabtodo_dev_password}@postgres:5432/${POSTGRES_DB:-collabtodo}?schema=public
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-change_me_in_production_access_secret}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-change_me_in_production_refresh_secret}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-15m}
+      JWT_REFRESH_EXPIRES_IN: ${JWT_REFRESH_EXPIRES_IN:-7d}
+      CLIENT_URL: ${CLIENT_URL:-http://localhost:8080}
+      SERVER_URL: ${SERVER_URL:-http://localhost:4000}
+      UPLOAD_DIR: /app/uploads
+      MAX_FILE_SIZE: ${MAX_FILE_SIZE:-10485760}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-Collab Todo <no-reply@collabtodo.local>}
+    volumes:
+      - uploads_data:/app/uploads
+    ports:
+      - '${BACKEND_PORT:-4000}:4000'
+    # Migrations run once at startup, before the server accepts traffic. Seeding
+    # is a separate opt-in command documented in the README.
+    command: >
+      sh -c "npx prisma migrate deploy && node dist/server.js"
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: collabtodo-worker
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-collabtodo}:${POSTGRES_PASSWORD:-collabtodo_dev_password}@postgres:5432/${POSTGRES_DB:-collabtodo}?schema=public
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-change_me_in_production_access_secret}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-change_me_in_production_refresh_secret}
+      CLIENT_URL: ${CLIENT_URL:-http://localhost:8080}
+      SERVER_URL: ${SERVER_URL:-http://backend:4000}
+      UPLOAD_DIR: /app/uploads
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-Collab Todo <no-reply@collabtodo.local>}
+    volumes:
+      - uploads_data:/app/uploads
+    # The worker has no HTTP port. It consumes the BullMQ reminder queue and
+    # broadcasts through the Socket.IO Redis adapter.
+    command: ['node', 'dist/worker.js']
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        # Blank means "same origin"; nginx proxies /api and /socket.io to the
+        # backend, so the browser never makes a cross-origin request.
+        VITE_API_URL: ''
+    container_name: collabtodo-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - '${FRONTEND_PORT:-8080}:80'
+
+volumes:
+  postgres_data:
+  redis_data:
+  uploads_data:
