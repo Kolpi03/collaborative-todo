@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { io, type Socket } from 'socket.io-client';
-import { tokenStore } from '@/lib/api';
+import { API_BASE, tokenStore } from '@/lib/api';
 import { useAuth } from './AuthContext';
 import { useToast } from './ToastContext';
 import type { NotificationItem, Task } from '@/types';
@@ -19,8 +19,6 @@ const SocketContext = React.createContext<SocketContextValue>({
   joinOrganization: () => undefined,
   leaveOrganization: () => undefined,
 });
-
-const SOCKET_URL = import.meta.env.VITE_API_URL ?? window.location.origin;
 
 /**
  * Owns the single Socket.IO connection and translates server events into
@@ -45,8 +43,8 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    const socket = io(SOCKET_URL, {
-      auth: { token: tokenStore.access },
+    const socket = io(API_BASE || window.location.origin, {
+      auth: (callback) => callback({ token: tokenStore.access }),
       transports: ['websocket', 'polling'],
       reconnectionDelay: 1000,
       reconnectionAttempts: 10,

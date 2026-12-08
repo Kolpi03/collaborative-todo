@@ -1,0 +1,48 @@
+services:
+  postgres:
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD for production}
+
+  redis:
+    ports: !reset []
+
+  backend:
+    ports: !reset []
+    environment: &production-environment
+      DATABASE_URL: postgresql://${POSTGRES_USER:-collabtodo}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD for production}@postgres:5432/${POSTGRES_DB:-collabtodo}?schema=public
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET for production}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Set JWT_REFRESH_SECRET for production}
+      CLIENT_URL: ${CLIENT_URL:?Set CLIENT_URL to the Vercel production origin}
+      SERVER_URL: https://${API_HOST:?Set API_HOST to the public API hostname}
+
+  worker:
+    environment: *production-environment
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+
+  frontend:
+    profiles: [local-frontend]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      API_HOST: ${API_HOST:?Set API_HOST to the public API hostname}
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

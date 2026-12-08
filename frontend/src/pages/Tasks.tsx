@@ -17,7 +17,7 @@ import type { TaskFilters } from '@/types';
 export default function TasksPage() {
   const { organizationId } = useParams();
   const [searchParams] = useSearchParams();
-  const { joinOrganization, leaveOrganization } = useSocket();
+  const { connected, joinOrganization, leaveOrganization } = useSocket();
 
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [search, setSearch] = React.useState('');
@@ -35,9 +35,10 @@ export default function TasksPage() {
   // Joining the organization room scopes real-time events to this workspace.
   React.useEffect(() => {
     if (!organizationId) return;
+    if (!connected) return;
     joinOrganization(organizationId);
     return () => leaveOrganization(organizationId);
-  }, [organizationId, joinOrganization, leaveOrganization]);
+  }, [connected, organizationId, joinOrganization, leaveOrganization]);
 
   const { data: organization } = useOrganization(organizationId);
   const { data: memberData } = useMembers(organizationId);

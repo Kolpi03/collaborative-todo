@@ -1,4 +1,3 @@
-import { env } from './config/env';
 import { logger } from './lib/logger';
 import { connectDatabase, disconnectDatabase } from './lib/prisma';
 import { startReminderWorker } from './workers/reminder.worker';
@@ -13,7 +12,7 @@ async function main(): Promise<void> {
   logger.info('Worker connected to PostgreSQL');
 
   const worker = await startReminderWorker();
-  logger.info(`Reminder worker listening on Redis at ${env.REDIS_URL}`);
+  logger.info('Reminder worker listening on Redis');
 
   const shutdown = async (signal: string): Promise<void> => {
     logger.info(`${signal} received, stopping worker`);
